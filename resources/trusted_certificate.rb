@@ -9,6 +9,12 @@ property :content, String, required: [:create]
 property :install_ca_certificates, [true, false], default: true
 property :sensitive, [true, false], default: true
 
+property :manage_directory, [true, false], default: false
+property :file_owner, [String, Integer], default: 'root'
+property :file_group, [String, Integer, nil], default: lazy { 'staff' if platform_family?('debian') }
+property :file_mode, String, regex: /\A[0-7]{3,4}\z/
+property :file_backup, [Integer, false], callbacks: { 'must be non-negative or false' => ->(value) { value == false || value >= 0 } }
+
 def certificate_path
   ::File.join(certificates_dir, "#{certificate_name}.crt")
 end
@@ -34,33 +40,31 @@ action :create do
     action :nothing
   end
 
-  if new_resource.content.start_with?('cookbook_file://')
-    src = new_resource.content.split('://')[1].split('::')
-    cookbook_file new_resource.certificate_path do
-      sensitive new_resource.sensitive
+  if new_resource.manage_directory
+    directory new_resource.certificates_dir do
+      recursive true
+    end
+  end
+
+  kind = certificate_source_type
+  declare_resource(kind, new_resource.certificate_path) do
+    sensitive new_resource.sensitive
+    owner new_resource.file_owner
+    group new_resource.file_group if new_resource.file_group
+    mode new_resource.file_mode if new_resource.file_mode
+    backup new_resource.file_backup unless new_resource.file_backup.nil?
+
+    case kind
+    when :cookbook_file
+      src = new_resource.content.split('://')[1].split('::')
       source src.last
       cookbook src.length == 2 ? src.first : cookbook_name
-      owner 'root'
-      group 'staff' if platform_family?('debian')
-      notifies :run, 'execute[update trusted certificates]'
-    end
-  elsif new_resource.content =~ %r{^[a-zA-Z]*://.*}
-    remote_file new_resource.certificate_path do
-      sensitive new_resource.sensitive
+    when :remote_file
       source new_resource.content
-      owner 'root'
-      group 'staff' if platform_family?('debian')
-      notifies :run, 'execute[update trusted certificates]'
-    end
-  else
-    file new_resource.certificate_path do
-      sensitive new_resource.sensitive
+    else
       content new_resource.content
-      owner 'root'
-      group 'staff' if platform_family?('debian')
-      action :create
-      notifies :run, 'execute[update trusted certificates]'
     end
+    notifies :run, 'execute[update trusted certificates]'
   end
 end
 
@@ -71,6 +75,7 @@ action :delete do
   end
 
   file new_resource.certificate_path do
+    backup new_resource.file_backup unless new_resource.file_backup.nil?
     action :delete
     notifies :run, 'execute[update trusted certificates]'
   end
@@ -83,12 +88,20 @@ action :remove do
   end
 
   file new_resource.certificate_path do
+    backup new_resource.file_backup unless new_resource.file_backup.nil?
     action :delete
     notifies :run, 'execute[update trusted certificates]'
   end
 end
 
 action_class do
+  def certificate_source_type
+    return :cookbook_file if new_resource.content.start_with?('cookbook_file://')
+    return :remote_file if new_resource.content =~ %r{^[a-zA-Z]*://.*}
+
+    :file
+  end
+
   def ca_certificates_package
     'ca-certificates'
   end
