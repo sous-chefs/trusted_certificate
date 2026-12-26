@@ -6,6 +6,13 @@ This file is used to list changes made in each version of the trusted_certificat
 
 * Expose the installed certificate path from the `trusted_certificate` resource - [@Lasering](https://github.com/Lasering)
 
+## [5.2.0](https://github.com/sous-chefs/trusted_certificate/compare/v5.1.0...v5.2.0) (2026-12-26)
+
+
+### Features
+
+* configure certificate storage and backup retention ([#88](https://github.com/sous-chefs/trusted_certificate/issues/88)) ([ce93782](https://github.com/sous-chefs/trusted_certificate/commit/ce93782f1c719db816f102b095bdfd0e62d400b0))
+
 ## [5.1.0](https://github.com/sous-chefs/trusted_certificate/compare/v5.0.0...v5.1.0) (2026-06-22)
 
 
