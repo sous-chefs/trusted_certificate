@@ -15,6 +15,10 @@ property :file_group, [String, Integer, nil], default: lazy { 'staff' if platfor
 property :file_mode, String, regex: /\A[0-7]{3,4}\z/
 property :file_backup, [Integer, false], callbacks: { 'must be non-negative or false' => ->(value) { value == false || value >= 0 } }
 
+property :refresh_timing, Symbol, equal_to: [:delayed, :immediately, :never], default: :delayed
+property :refresh_command, String, callbacks: { 'must contain a command' => ->(value) { !value.strip.empty? } }
+property :refresh_timeout, Integer, callbacks: { 'must be positive' => ->(value) { value > 0 } }
+
 def certificate_path
   ::File.join(certificates_dir, "#{certificate_name}.crt")
 end
@@ -35,10 +39,7 @@ action :create do
     only_if { new_resource.install_ca_certificates }
   end
 
-  execute 'update trusted certificates' do
-    command update_cert_command
-    action :nothing
-  end
+  updater = certificate_updater
 
   if new_resource.manage_directory
     directory new_resource.certificates_dir do
@@ -64,37 +65,50 @@ action :create do
     else
       content new_resource.content
     end
-    notifies :run, 'execute[update trusted certificates]'
+    notifies :run, updater, new_resource.refresh_timing if updater
   end
 end
 
 action :delete do
-  execute 'update trusted certificates' do
-    command update_cert_command
-    action :nothing
-  end
-
-  file new_resource.certificate_path do
-    backup new_resource.file_backup unless new_resource.file_backup.nil?
-    action :delete
-    notifies :run, 'execute[update trusted certificates]'
-  end
+  remove_certificate
 end
 
 action :remove do
-  execute 'update trusted certificates' do
-    command update_cert_command
-    action :nothing
-  end
+  remove_certificate
+end
 
-  file new_resource.certificate_path do
-    backup new_resource.file_backup unless new_resource.file_backup.nil?
-    action :delete
-    notifies :run, 'execute[update trusted certificates]'
-  end
+action :refresh do
+  certificate_updater(:run)
 end
 
 action_class do
+  def remove_certificate
+    updater = certificate_updater
+    file new_resource.certificate_path do
+      backup new_resource.file_backup unless new_resource.file_backup.nil?
+      action :delete
+      notifies :run, updater, new_resource.refresh_timing if updater
+    end
+  end
+
+  def certificate_updater(requested_action = :nothing)
+    return if requested_action == :nothing && new_resource.refresh_timing == :never
+
+    label = if requested_action == :run
+              "refresh trusted certificates for #{new_resource.name}"
+            elsif new_resource.refresh_command || new_resource.refresh_timeout
+              "update trusted certificates for #{new_resource.name}"
+            else
+              'update trusted certificates'
+            end
+
+    execute label do
+      command new_resource.refresh_command || update_cert_command
+      timeout new_resource.refresh_timeout if new_resource.refresh_timeout
+      action requested_action
+    end
+  end
+
   def certificate_source_type
     return :cookbook_file if new_resource.content.start_with?('cookbook_file://')
     return :remote_file if new_resource.content =~ %r{^[a-zA-Z]*://.*}
