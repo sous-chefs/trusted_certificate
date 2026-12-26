@@ -7,6 +7,7 @@ Use the `trusted_certificate` resource to install or remove a certificate from t
 * `:create` installs the `ca-certificates` package by default, writes the certificate, and updates the trust store.
 * `:delete` removes the certificate file and updates the trust store.
 * `:remove` is an alias-style removal action with the same behavior as `:delete`.
+* `:refresh` runs the updater unconditionally without installing packages or changing certificate files. The updater must already be installed.
 
 ## Properties
 
@@ -21,6 +22,9 @@ Use the `trusted_certificate` resource to install or remove a certificate from t
 | `file_group` | String, Integer | `staff` on Debian family, otherwise unmanaged | Certificate group name or GID. |
 | `file_mode` | String | Chef file default | Three or four octal digits for file permissions. |
 | `file_backup` | Integer, false | Chef file default | Number of previous versions to keep on replacement or removal. Use `false` to disable backups. |
+| `refresh_timing` | Symbol | `:delayed` | Refresh at the end of the run, `:immediately` after a change, or `:never` for external management. Applies to installation and removal. |
+| `refresh_command` | String | platform command | Override the updater with a trusted command for a custom store. |
+| `refresh_timeout` | Integer | Chef execute default | Maximum updater runtime in seconds, greater than zero. |
 | `sensitive` | true, false | `true` | Marks managed file resources as sensitive. |
 
 The resource exposes `certificate_path` for wrapper cookbooks that need to read the final installed `.crt` path.
@@ -58,5 +62,23 @@ end
 ```ruby
 trusted_certificate 'my_corp' do
   action :remove
+end
+```
+
+To stage changes for another application, disable automatic updates and notify a separate refresh resource when ready. Custom commands and timeouts have separate updater resources per certificate.
+
+```ruby
+trusted_certificate 'app_root' do
+  content 'cookbook_file://test::root.crt'
+  certificates_dir '/opt/app/anchors'
+  manage_directory true
+  refresh_timing :never
+  notifies :refresh, 'trusted_certificate[app_store]', :delayed
+end
+
+trusted_certificate 'app_store' do
+  refresh_command '/opt/app/bin/rebuild-store'
+  refresh_timeout 60
+  action :nothing
 end
 ```
